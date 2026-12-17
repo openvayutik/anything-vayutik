@@ -2,7 +2,6 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import NextLink from 'next/link';
 import { cn } from '@/lib/utils';
 import {
   Plus,
@@ -26,42 +25,32 @@ import {
   Moon,
   Sun,
   Keyboard,
-  Image as ImageIcon,
   Key,
   MessageSquare,
   MoreHorizontal,
   ArrowDown,
-  Hash,
   Slash,
   FileText,
-  Zap,
   RotateCcw,
   Share2,
   PanelLeftClose,
   PanelLeft,
-  Sparkles,
   Globe,
-  Volume2,
   Menu,
   Settings,
   Layers,
   Edit2,
   Link as LinkIcon,
-  Paperclip,
-  Swords,
-  Code2,
 } from 'lucide-react';
-import { PROVIDERS, PROMPT_TEMPLATES, KEYBOARD_SHORTCUTS, CAPABILITY_COLORS, detectCustomProvider, type ModelCapability } from '@/constants/providers';
+import { PROVIDERS, KEYBOARD_SHORTCUTS, CAPABILITY_COLORS, detectCustomProvider, type ModelCapability } from '@/constants/providers';
 import { useStore, type Message, type Conversation, type CustomProvider } from '@/utils/store';
 import { formatTime, currentISOString } from '@/utils/dates';
-import CodeBlock from '@/components/CodeBlock';
-import AudioPlayer from '@/components/AudioPlayer';
 import { ReferralPopup } from '@/components/ReferralPopup';
 import { GuideTour } from '@/components/GuideTour';
 import { toast } from 'sonner';
 
 const EMPTY_MSGS: Message[] = [];
-const CODE_FENCE = '```';
+const CHAT_PROVIDERS = PROVIDERS.filter((provider) => provider.category === 'text' || provider.category === 'multimodal');
 
 // ─── HOOKS ────────────────────────────────────────────────────────────────────
 function useIsMobile() {
@@ -130,146 +119,11 @@ function TypingDots() {
   );
 }
 
-// ─── CONTENT PARSER ───────────────────────────────────────────────────────────
-interface ContentPart {
-  type: 'text' | 'code';
-  content: string;
-  lang: string;
-}
-
-function parseContent(raw: string): ContentPart[] {
-  const parts: ContentPart[] = [];
-  // Build regex from string to avoid tooling issues with backtick regex literals
-  const fencePattern = CODE_FENCE + '(\\w*)\\n?([\\s\\S]*?)' + CODE_FENCE;
-  const regex = new RegExp(fencePattern, 'g');
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(raw)) !== null) {
-    if (match.index > lastIndex)
-      parts.push({ type: 'text', content: raw.slice(lastIndex, match.index), lang: '' });
-    parts.push({ type: 'code', lang: match[1] || 'code', content: match[2].trim() });
-    lastIndex = match.index + match[0].length;
-  }
-  if (lastIndex < raw.length) parts.push({ type: 'text', content: raw.slice(lastIndex), lang: '' });
-  return parts.length ? parts : [{ type: 'text', content: raw, lang: '' }];
-}
-
 // ─── MESSAGE CONTENT RENDERER ─────────────────────────────────────────────────
-function MessageContent({ message, isUser }: { message: Message; isUser: boolean }) {
-  // Render vision-upload image attachments (stored as base64 data URLs)
-  const attachedImgStrip = message.images && message.images.length > 0 ? (
-    <div className="flex flex-wrap gap-2 mb-2">
-      {message.images.map((src, idx) => (
-        <img
-          key={idx}
-          src={src}
-          alt={`Attachment ${idx + 1}`}
-          className="w-24 h-24 object-cover rounded-xl border border-white/20 shadow"
-        />
-      ))}
-    </div>
-  ) : null;
-
-  if (message.type === 'image' && message.url) {
-    return (
-      <div className="space-y-2">
-        <p className="text-xs opacity-70 italic">{message.content}</p>
-        <img
-          src={message.url}
-          alt="AI Generated"
-          className="rounded-xl w-full max-w-xs md:max-w-sm border border-gray-200 dark:border-gray-700 shadow-lg"
-        />
-        <a
-          href={message.url}
-          download="ai-image.png"
-          className="flex items-center gap-1.5 text-xs opacity-70 hover:opacity-100 transition-opacity"
-        >
-          <Download size={12} />
-          Download
-        </a>
-      </div>
-    );
-  }
-
-  if (message.type === 'audio') {
-    // If we have a real audio URL (from Lyria 2), use native <audio>; otherwise TTS
-    if (message.url) {
-      return (
-        <div className="space-y-2">
-          <p className="text-xs opacity-70 italic mb-1">AI-generated audio</p>
-          {message.content && message.content !== message.url && (
-            <p className="text-xs opacity-60 italic">{message.content}</p>
-          )}
-          <audio
-            src={message.url}
-            controls
-            className="w-full max-w-xs md:max-w-sm rounded-lg"
-          />
-          <a
-            href={message.url}
-            download="ai-audio.wav"
-            className="flex items-center gap-1.5 text-xs opacity-70 hover:opacity-100 transition-opacity"
-          >
-            <Download size={12} />
-            Download audio
-          </a>
-        </div>
-      );
-    }
-    return (
-      <div className="space-y-2">
-        <p className="text-xs opacity-70 italic mb-2">Generated narration — click play to listen</p>
-        <AudioPlayer text={message.content} className="max-w-xs md:max-w-sm" />
-      </div>
-    );
-  }
-  const parts = parseContent(message.content);
-  const hasCode = parts.some((p) => p.type === 'code');
-
-  // Render a text segment — detect inline markdown images ![alt](url) and render them
-  const renderTextSegment = (text: string, key: number) => {
-    const imgRegex = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g;
-    const segments: React.ReactNode[] = [];
-    let last = 0;
-    let m: RegExpExecArray | null;
-    while ((m = imgRegex.exec(text)) !== null) {
-      if (m.index > last) {
-        segments.push(<span key={`t${last}`}>{text.slice(last, m.index)}</span>);
-      }
-      segments.push(
-        <div key={`img${m.index}`} className="my-2">
-          <img
-            src={m[2]}
-            alt={m[1] || 'AI Generated'}
-            className="rounded-xl max-w-xs md:max-w-sm border border-gray-200 dark:border-gray-700 shadow-lg"
-          />
-        </div>,
-      );
-      last = m.index + m[0].length;
-    }
-    if (last < text.length) segments.push(<span key={`t${last}`}>{text.slice(last)}</span>);
-    if (segments.length === 0) return <p key={key} className="whitespace-pre-wrap leading-relaxed">{text}</p>;
-    const hasImg = segments.some((s) => s && typeof s === 'object' && 'type' in s);
-    return hasImg ? (
-      <div key={key} className="whitespace-pre-wrap leading-relaxed">{segments}</div>
-    ) : (
-      <p key={key} className="whitespace-pre-wrap leading-relaxed">{segments}</p>
-    );
-  };
-
-  return (
-    <div className={cn('space-y-1', !isUser && hasCode ? 'w-full' : '')}>
-      {attachedImgStrip}
-      {parts.map((part, i) =>
-        part.type === 'code' ? (
-          <CodeBlock key={i} code={part.content} lang={part.lang} />
-        ) : (
-          renderTextSegment(part.content, i)
-        )
-      )}
-    </div>
-  );
+function MessageContent({ message }: { message: Message }) {
+  return <p className="whitespace-pre-wrap leading-relaxed">{message.content}</p>;
 }
+
 
 // ─── EMPTY STATE ──────────────────────────────────────────────────────────────
 function EmptyState({ onCmd }: { onCmd: (s: string) => void }) {
@@ -305,9 +159,8 @@ function EmptyState({ onCmd }: { onCmd: (s: string) => void }) {
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         {[
-          '/image a neon city at night',
-          '/audio explain quantum AI',
-          '/image a majestic mountain landscape',
+          'Explain a complex topic simply',
+          'Help me brainstorm ideas',
           'How does React work?',
         ].map((s) => (
           <button
@@ -325,10 +178,6 @@ function EmptyState({ onCmd }: { onCmd: (s: string) => void }) {
 
 // ─── COMMAND MENU ─────────────────────────────────────────────────────────────
 const COMMANDS = [
-  { cmd: '/image', label: 'Generate Image', icon: ImageIcon, desc: 'Create an AI image from text' },
-  { cmd: '/imagine', label: 'Imagine Scene', icon: Sparkles, desc: 'Visualize any concept' },
-  { cmd: '/audio', label: 'Generate Audio', icon: Volume2, desc: 'Create spoken audio or narration' },
-  { cmd: '/code', label: 'Write Code', icon: Hash, desc: 'Generate code with live preview' },
   { cmd: '/summarize', label: 'Summarize', icon: FileText, desc: 'Summarize text or document' },
   { cmd: '/translate', label: 'Translate', icon: Globe, desc: 'Translate to any language' },
 ];
@@ -384,8 +233,6 @@ function MessageBubble({
 }) {
   const [hover, setHover] = useState(false);
   const isUser = message.role === 'user';
-  const hasCodeParts =
-    message.type === 'code' || parseContent(message.content).some((p) => p.type === 'code');
 
   const handleCopy = () => {
     navigator.clipboard.writeText(message.content).then(() => toast.success('Copied!'));
@@ -438,7 +285,7 @@ function MessageBubble({
         className={cn(
           'flex flex-col gap-1',
           isUser ? 'items-end' : 'items-start',
-          hasCodeParts ? 'max-w-[95%] w-full' : 'max-w-[82%] md:max-w-[75%]'
+          'max-w-[82%] md:max-w-[75%]'
         )}
       >
         {showTimestamps && (
@@ -449,15 +296,13 @@ function MessageBubble({
             'rounded-2xl px-3 md:px-4 py-2.5 md:py-3 text-sm leading-relaxed',
             isUser
               ? 'bg-black dark:bg-white text-white dark:text-black rounded-tr-sm'
-              : hasCodeParts
-                ? 'bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white rounded-tl-sm border border-gray-200 dark:border-gray-700 w-full'
-                : 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white rounded-tl-sm border border-gray-200 dark:border-gray-700'
+              : 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white rounded-tl-sm border border-gray-200 dark:border-gray-700'
           )}
                   onMouseEnter={() => setHover(true)}
           onMouseLeave={() => setHover(false)}
           onPointerDown={() => setHover((h) => !h)}
         >
-          <MessageContent message={message} isUser={isUser} />
+          <MessageContent message={message} />
         </div>
         <div
           className={cn(
@@ -730,6 +575,8 @@ export default function AIChat() {
     addCustomProvider,
     updateCustomProvider,
     deleteCustomProvider,
+    rememberedModels,
+    toggleRememberedModel,
   } = useStore();
 
   const [input, setInput] = useState('');
@@ -742,8 +589,9 @@ export default function AIChat() {
   const [rightTab, setRightTab] = useState<'providers' | 'keys' | 'settings'>('providers');
   const [searchConv, setSearchConv] = useState('');
   const [searchProvider, setSearchProvider] = useState('');
+  const [searchModel, setSearchModel] = useState('');
   const [providerFilter, setProviderFilter] = useState('all');
-  const [showModal, setShowModal] = useState<'shortcuts' | 'templates' | null>(null);
+  const [showModal, setShowModal] = useState<'shortcuts' | null>(null);
   const [showCommandMenu, setShowCommandMenu] = useState(false);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -751,7 +599,7 @@ export default function AIChat() {
   const [showKeyFor, setShowKeyFor] = useState<Record<string, boolean>>({});
   const [convMenuId, setConvMenuId] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<Record<string, string>>(
-    () => Object.fromEntries(PROVIDERS.map((p) => [p.id, p.models[0]]))
+    () => Object.fromEntries(CHAT_PROVIDERS.map((p) => [p.id, p.models[0]]))
   );
   const [liveModels, setLiveModels] = useState<Record<string, {
     id: string;
@@ -763,7 +611,7 @@ export default function AIChat() {
   }[]>>({});
   const [refreshingProvider, setRefreshingProvider] = useState<string | null>(null);
   const refreshProviderModels = useCallback(async (providerId: string) => {
-    const provider = PROVIDERS.find((entry) => entry.id === providerId);
+    const provider = CHAT_PROVIDERS.find((entry) => entry.id === providerId);
     const apiKey = apiKeys[providerId]?.trim();
     if (!provider || !apiKey) {
       toast.error(`Add your ${provider?.name ?? 'provider'} API key before syncing models.`);
@@ -803,9 +651,6 @@ export default function AIChat() {
   const [showAddCustom, setShowAddCustom] = useState(false);
   const [editingCustomId, setEditingCustomId] = useState<string | null>(null);
   const [cpForm, setCpForm] = useState({ name: '', icon: '', endpoint: '', model: '' });
-  // Image upload for vision models
-  const [attachedImages, setAttachedImages] = useState<{ dataUrl: string; name: string }[]>([]);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
@@ -843,6 +688,12 @@ export default function AIChat() {
       document.documentElement.classList.toggle('dark', settings.theme === 'dark');
     }
   }, [settings.theme]);
+
+  useEffect(() => {
+    const supportedBuiltIn = CHAT_PROVIDERS.some((provider) => provider.id === selectedProvider);
+    const supportedCustom = customProviders.some((provider) => provider.id === selectedProvider);
+    if (!supportedBuiltIn && !supportedCustom) setSelectedProvider('google-ai-studio');
+  }, [selectedProvider, customProviders, setSelectedProvider]);
 
   // Panel visibility on resize
   useEffect(() => {
@@ -959,80 +810,14 @@ export default function AIChat() {
       setActiveConversation(convId);
     }
     const userText = input.trim();
-    const userImages = attachedImages.map((i) => i.dataUrl);
     setInput('');
-    setAttachedImages([]);
     setShowCommandMenu(false);
-    // Show images inline in the user's message bubble
-    addMessage({ role: 'user', content: userText, images: userImages });
+    addMessage({ role: 'user', content: userText });
     setIsGenerating(true);
 
     const apiKey = apiKeys[selectedProvider] ?? '';
 
     try {
-      // ── /image command ───────────────────────────────────────────────────
-      const imageMatch = userText.match(/^\/image\s+(.+)/is);
-      if (imageMatch) {
-        const prompt = imageMatch[1].trim();
-        const res = await fetch('/api/image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            prompt,
-            provider: selectedProvider,
-            apiKey,
-            model: selectedModel[selectedProvider],
-          }),
-        });
-        const data = await res.json() as { url?: string; error?: string; type?: string };
-        if (data.error) {
-          addMessage({ role: 'assistant', content: `Image error: ${data.error}`, type: 'text' });
-        } else {
-          addMessage({ role: 'assistant', content: prompt, type: 'image', url: data.url, model: selectedProvider });
-        }
-        return;
-      }
-
-      // ── /audio command ───────────────────────────────────────────────────
-      const audioMatch = userText.match(/^\/audio\s+(.+)/is);
-      if (audioMatch) {
-        const topic = audioMatch[1].trim();
-        addMessage({ role: 'assistant', content: 'Generating audio...', type: 'text' });
-        const res = await fetch('/api/audio', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            prompt: topic,
-            provider: selectedProvider,
-            apiKey,
-            model: selectedModel[selectedProvider],
-          }),
-        });
-        const data = await res.json() as {
-          dataUrl?: string;
-          script?: string;
-          error?: string;
-          model?: string;
-        };
-        // Remove the "Generating audio..." placeholder
-        const msgs2 = msgsRef.current;
-        const last2 = msgs2[msgs2.length - 1];
-        if (last2?.role === 'assistant') deleteMessage(last2.id);
-        if (data.error) {
-          addMessage({ role: 'assistant', content: `Audio error: ${data.error}`, type: 'text' });
-        } else {
-          // dataUrl = real audio file; script = text for Web Speech API
-          addMessage({
-            role: 'assistant',
-            content: data.script ?? topic,
-            type: 'audio',
-            url: data.dataUrl,
-            model: selectedProvider,
-          });
-        }
-        return;
-      }
-
       // ── Regular chat ─────────────────────────────────────────────────────
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -1046,7 +831,6 @@ export default function AIChat() {
           temperature: settings.temperature,
           maxTokens: settings.maxTokens,
           model: selectedModel[selectedProvider],
-          images: userImages,
         }),
       });
       const data = await res.json() as { content?: string; type?: 'text' | 'image' | 'audio' | 'code'; url?: string };
@@ -1112,7 +896,7 @@ export default function AIChat() {
 
   const filteredProviders = useMemo(
     () =>
-      PROVIDERS.filter((p) => {
+      CHAT_PROVIDERS.filter((p) => {
         const q = searchProvider.toLowerCase();
         return (
           (p.name.toLowerCase().includes(q) || p.company.toLowerCase().includes(q)) &&
@@ -1152,7 +936,7 @@ export default function AIChat() {
         ],
         models: [customProviderSelected.model],
       }
-    : PROVIDERS.find((p) => p.id === selectedProvider);
+    : CHAT_PROVIDERS.find((p) => p.id === selectedProvider);
   const displayedModelEntries: {
     id: string;
     name: string;
@@ -1163,7 +947,11 @@ export default function AIChat() {
   }[] | undefined = currentProvider
     ? (liveModels[currentProvider.id] ?? currentProvider.modelList)
     : undefined;
-  const configuredCount = Object.values(apiKeys).filter(Boolean).length;
+  const filteredModelEntries = (displayedModelEntries ?? [])
+    .filter((entry) => `${entry.name} ${entry.id} ${entry.description ?? ''}`.toLowerCase().includes(searchModel.trim().toLowerCase()));
+  const configuredCount = Object.entries(apiKeys).filter(([providerId, key]) =>
+    Boolean(key) && (CHAT_PROVIDERS.some((provider) => provider.id === providerId) || customProviders.some((provider) => provider.id === providerId))
+  ).length;
   const fontSizeClass =
     ({ sm: 'text-xs', md: 'text-sm', lg: 'text-base' } as Record<string, string>)[
       settings.fontSize
@@ -1172,7 +960,7 @@ export default function AIChat() {
   // Early return after all hooks
   if (!mounted) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-gray-50 dark:bg-gray-950">
+      <div className="flex h-screen w-screen items-center justify-center bg-background">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-black dark:border-gray-800 dark:border-t-white" />
       </div>
     );
@@ -1274,20 +1062,6 @@ export default function AIChat() {
           <span>{conversations.length} chats</span>
           <span>{configuredCount} keys</span>
         </div>
-        <NextLink
-          href="/builder"
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400 text-xs transition-colors"
-        >
-          <Code2 size={14} />
-          App Builder
-        </NextLink>
-        <NextLink
-          href="/battle"
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400 text-xs transition-colors"
-        >
-          <Swords size={14} />
-          Model Battle
-        </NextLink>
         <button
           onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
           className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400 text-xs transition-colors"
@@ -1344,14 +1118,14 @@ export default function AIChat() {
               <Search size={13} className="text-gray-400 flex-shrink-0" />
               <input
                 type="text"
-                placeholder={`Search ${PROVIDERS.length} providers...`}
+                placeholder="Search providers..."
                 value={searchProvider}
                 onChange={(e) => setSearchProvider(e.target.value)}
                 className="flex-1 bg-transparent text-xs outline-none placeholder-gray-400 dark:placeholder-gray-600 text-gray-900 dark:text-white"
               />
             </div>
             <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
-              {['all', 'text', 'multimodal', 'code'].map((cat) => (
+              {['all', 'text', 'multimodal'].map((cat) => (
                 <button
                   key={cat}
                   onClick={() => setProviderFilter(cat)}
@@ -1408,9 +1182,9 @@ export default function AIChat() {
                       {provider.company} · {provider.modelList?.length ?? provider.models.length} models
                     </div>
                     <div className="flex gap-1 mt-1 flex-wrap">
-                      {Array.from(
+                      {                      Array.from(
                         new Set((provider.modelList ?? []).flatMap((m) => m.capabilities ?? []))
-                      ).slice(0, 4).map((cap) => (
+                      ).filter((cap) => !['code', 'image', 'audio', 'video'].includes(cap)).slice(0, 4).map((cap) => (
                         <span
                           key={cap}
                           className={cn(
@@ -1521,65 +1295,73 @@ export default function AIChat() {
                     </span>
                   </div>
                 </div>
+                <div className="flex items-center gap-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 mb-2">
+                  <Search size={13} className="text-gray-400 flex-shrink-0" />
+                  <input
+                    type="search"
+                    aria-label="Search models"
+                    placeholder={`Search ${displayedModelEntries?.length ?? currentProvider.models.length} models...`}
+                    value={searchModel}
+                    onChange={(event) => setSearchModel(event.target.value)}
+                    className="flex-1 min-w-0 bg-transparent text-xs outline-none placeholder-gray-400 dark:placeholder-gray-600 text-gray-900 dark:text-white"
+                  />
+                  {searchModel && <button type="button" onClick={() => setSearchModel('')} aria-label="Clear model search"><X size={12} /></button>}
+                </div>
                 <div className="space-y-1.5 max-h-64 overflow-y-auto scrollbar-thin pr-0.5">
-                  {(displayedModelEntries ?? currentProvider.models.map<{ id: string; name: string; capabilities: ModelCapability[]; description?: string; contextWindow?: string; free?: boolean }>((m) => ({ id: m, name: m, capabilities: ['text'] }))).map((entry) => {
+                  {filteredModelEntries?.map((entry) => {
                     const isActive = (selectedModel[currentProvider.id] ?? currentProvider.models[0]) === entry.id;
+                    const modelKey = `${currentProvider.id}:${entry.id}`;
+                    const isRemembered = rememberedModels.includes(modelKey);
                     return (
-                      <button
-                        key={entry.id}
-                        onClick={() => setSelectedModel((p) => ({ ...p, [currentProvider.id]: entry.id }))}
-                        className={cn(
-                          'w-full text-left p-2.5 rounded-xl border transition-all',
-                          isActive
-                            ? 'bg-black dark:bg-white border-black dark:border-white'
-                            : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex-1 min-w-0">
-                            <div className={cn('text-xs font-semibold truncate', isActive ? 'text-white dark:text-black' : 'text-gray-900 dark:text-white')}>
-                              {entry.name ?? entry.id.split('/').pop()}
-                            </div>
-                            {entry.description && (
-                              <div className={cn('text-[10px] mt-0.5 line-clamp-1', isActive ? 'text-gray-300 dark:text-gray-600' : 'text-gray-400 dark:text-gray-500')}>
-                                {entry.description}
+                      <div key={entry.id} className="flex items-stretch gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedModel((p) => ({ ...p, [currentProvider.id]: entry.id }))}
+                          className={cn(
+                            'flex-1 min-w-0 text-left p-2.5 rounded-xl border transition-all',
+                            isActive
+                              ? 'bg-black dark:bg-white border-black dark:border-white'
+                              : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex-1 min-w-0">
+                              <div className={cn('text-xs font-semibold truncate', isActive ? 'text-white dark:text-black' : 'text-gray-900 dark:text-white')}>
+                                {entry.name ?? entry.id.split('/').pop()}
                               </div>
-                            )}
-                            <div className="flex flex-wrap gap-1 mt-1.5">
-                              {(entry.capabilities ?? ['text']).map((cap: ModelCapability) => (
-                                <span
-                                  key={cap}
-                                  className={cn(
-                                    'text-[9px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wide',
-                                    isActive
-                                      ? 'bg-white/20 text-white dark:bg-black/20 dark:text-black'
-                                      : CAPABILITY_COLORS[cap]
-                                  )}
-                                >
-                                  {cap}
-                                </span>
-                              ))}
+                              {entry.description && (
+                                <div className={cn('text-[10px] mt-0.5 line-clamp-1', isActive ? 'text-gray-300 dark:text-gray-600' : 'text-gray-400 dark:text-gray-500')}>
+                                  {entry.description}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap gap-1 mt-1.5">
+                                {(entry.capabilities ?? ['text']).filter((cap: ModelCapability) => !['code', 'image', 'audio', 'video'].includes(cap)).map((cap: ModelCapability) => (
+                                  <span key={cap} className={cn('text-[9px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wide', isActive ? 'bg-white/20 text-white dark:bg-black/20 dark:text-black' : CAPABILITY_COLORS[cap])}>
+                                    {cap}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                              {entry.contextWindow && <span className={cn('text-[9px] font-mono', isActive ? 'text-gray-300 dark:text-gray-600' : 'text-gray-400')}>{entry.contextWindow}</span>}
+                              {entry.free && <span className={cn('text-[9px] px-1.5 py-0.5 rounded-md font-bold', isActive ? 'bg-white/20 text-white dark:bg-black/20 dark:text-black' : 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300')}>FREE</span>}
+                              {isActive && <Check size={11} className="text-white dark:text-black" />}
                             </div>
                           </div>
-                          <div className="flex flex-col items-end gap-1 flex-shrink-0">
-                            {entry.contextWindow && (
-                              <span className={cn('text-[9px] font-mono', isActive ? 'text-gray-300 dark:text-gray-600' : 'text-gray-400')}>
-                                {entry.contextWindow}
-                              </span>
-                            )}
-                            {entry.free && (
-                              <span className={cn('text-[9px] px-1.5 py-0.5 rounded-md font-bold', isActive ? 'bg-white/20 text-white dark:bg-black/20 dark:text-black' : 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300')}>
-                                FREE
-                              </span>
-                            )}
-                            {isActive && (
-                              <Check size={11} className="text-white dark:text-black" />
-                            )}
-                          </div>
-                        </div>
-                      </button>
+                        </button>
+                        <label className="flex items-center justify-center px-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 cursor-pointer" title="Remember this model">
+                          <input
+                            type="checkbox"
+                            checked={isRemembered}
+                            onChange={() => toggleRememberedModel(modelKey)}
+                            aria-label={`Remember ${entry.name ?? entry.id}`}
+                            className="size-4 accent-white"
+                          />
+                        </label>
+                      </div>
                     );
                   })}
+                  {filteredModelEntries?.length === 0 && <p className="text-center text-xs text-gray-500 py-4">No models match your search.</p>}
                 </div>
               </div>
               <div>
@@ -1855,10 +1637,10 @@ export default function AIChat() {
           <div className="border-t border-gray-200 dark:border-gray-800 pt-4">
             <h3 className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-3 flex items-center gap-1.5">
               <Key size={11} />
-              All Providers ({configuredCount}/{PROVIDERS.length})
+              All Providers ({configuredCount}/{CHAT_PROVIDERS.length})
             </h3>
             <div className="space-y-1">
-              {PROVIDERS.map((p) => (
+                  {CHAT_PROVIDERS.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => setSelectedProvider(p.id)}
@@ -1986,7 +1768,7 @@ export default function AIChat() {
   return (
     <div
       className={cn(
-        'flex h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white overflow-hidden',
+        'flex h-screen bg-background text-gray-900 dark:text-white overflow-hidden',
         fontSizeClass
       )}
     >
@@ -1998,7 +1780,7 @@ export default function AIChat() {
             animate={{ width: 260, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="flex flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden flex-shrink-0"
+            className="flex flex-col border-r border-gray-200 dark:border-gray-800 bg-sidebar overflow-hidden flex-shrink-0"
             style={{ width: 260 }}
           >
             {SidebarInner}
@@ -2022,7 +1804,7 @@ export default function AIChat() {
               animate={{ x: 0 }}
               exit={{ x: -280 }}
               transition={{ type: 'spring', damping: 30 }}
-              className="fixed left-0 top-0 bottom-0 w-72 flex flex-col bg-gray-50 dark:bg-gray-900 z-50 border-r border-gray-200 dark:border-gray-800 overflow-hidden"
+              className="fixed left-0 top-0 bottom-0 w-72 flex flex-col bg-sidebar z-50 border-r border-gray-200 dark:border-gray-800 overflow-hidden"
             >
               {SidebarInner}
             </motion.aside>
@@ -2033,7 +1815,7 @@ export default function AIChat() {
       {/* Main chat area */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Header */}
-        <div className="flex items-center gap-2 px-3 md:px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 flex-shrink-0">
+        <div className="flex items-center gap-2 px-3 md:px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-background flex-shrink-0">
           {isMobile ? (
             <button
               onClick={() => setShowSidebar(true)}
@@ -2112,13 +1894,6 @@ export default function AIChat() {
               className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 transition-colors"
             >
               <Plus size={16} />
-            </button>
-            <button
-              title="Templates"
-              onClick={() => setShowModal('templates')}
-              className="hidden sm:block p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 transition-colors"
-            >
-              <FileText size={16} />
             </button>
             <button
               title="Export"
@@ -2224,17 +1999,15 @@ export default function AIChat() {
         </AnimatePresence>
 
         {/* Input area */}
-        <div className="px-3 md:px-4 pb-2 md:pb-4 pt-2 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 flex-shrink-0">
+        <div className="px-3 md:px-4 pb-2 md:pb-4 pt-2 border-t border-gray-200 dark:border-gray-800 bg-background flex-shrink-0">
           <div className="flex items-center gap-1.5 mb-2 overflow-x-auto scrollbar-thin pb-0.5">
             {[
-              { label: 'Image', icon: ImageIcon, cmd: '/image ' },
-              { label: 'Audio', icon: Volume2, cmd: '/audio ' },
-              { label: 'Code', icon: Hash, cmd: '/code ' },
-              { label: 'Templates', icon: Sparkles, cmd: null },
+              { label: 'Summarize', icon: FileText, cmd: '/summarize ' },
+              { label: 'Translate', icon: Globe, cmd: '/translate ' }
             ].map(({ label, icon: Icon, cmd }) => (
               <button
                 key={label}
-                onClick={() => (cmd ? setInput(cmd) : setShowModal('templates'))}
+                onClick={() => setInput(cmd)}
                 className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-700 transition-colors font-medium flex-shrink-0"
               >
                 <Icon size={11} />
@@ -2254,49 +2027,6 @@ export default function AIChat() {
                 />
               )}
             </AnimatePresence>
-            {/* Attached image previews */}
-            {attachedImages.length > 0 && (
-              <div className="flex gap-2 mb-2 flex-wrap">
-                {attachedImages.map((img, idx) => (
-                  <div key={idx} className="relative group">
-                    <img
-                      src={img.dataUrl}
-                      alt={img.name}
-                      className="w-16 h-16 object-cover rounded-xl border border-gray-200 dark:border-gray-700"
-                    />
-                    <button
-                      onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
-                      className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-gray-800 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                    >
-                      <X size={10} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Hidden file input */}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                const files = Array.from(e.target.files ?? []);
-                files.forEach((file) => {
-                  const reader = new FileReader();
-                  reader.onload = (ev) => {
-                    const dataUrl = ev.target?.result as string;
-                    setAttachedImages((prev) => [...prev, { dataUrl, name: file.name }]);
-                  };
-                  reader.readAsDataURL(file);
-                });
-                // Reset input so same file can be re-uploaded
-                if (fileInputRef.current) fileInputRef.current.value = '';
-              }}
-            />
-
             <div className="flex items-end gap-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl px-3 py-2 focus-within:border-gray-400 dark:focus-within:border-gray-500 transition-colors shadow-sm">
               {/* Slash commands */}
               <button
@@ -2308,19 +2038,6 @@ export default function AIChat() {
                 title="Commands"
               >
                 <Slash size={15} />
-              </button>
-              {/* Image upload */}
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition-colors flex-shrink-0 mb-0.5 relative"
-                title="Attach image (vision models)"
-              >
-                <Paperclip size={15} />
-                {attachedImages.length > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 bg-orange-500 text-white text-[8px] font-bold rounded-full flex items-center justify-center">
-                    {attachedImages.length}
-                  </span>
-                )}
               </button>
               <textarea
                 ref={inputRef}
@@ -2362,7 +2079,7 @@ export default function AIChat() {
 
         {/* Mobile bottom nav */}
         {isMobile && (
-          <div className="flex items-center border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 flex-shrink-0">
+          <div className="flex items-center border-t border-gray-200 dark:border-gray-800 bg-background flex-shrink-0">
             {[
               { icon: MessageSquare, label: 'Chats', fn: () => setShowSidebar(true) },
               { icon: Layers, label: 'Models', fn: () => setMobilePanelTab('providers') },
@@ -2390,7 +2107,7 @@ export default function AIChat() {
             animate={{ width: 300, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="flex flex-col border-l border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden flex-shrink-0"
+            className="flex flex-col border-l border-gray-200 dark:border-gray-800 bg-sidebar overflow-hidden flex-shrink-0"
             style={{ width: 300 }}
           >
             {RightPanelInner}
@@ -2414,7 +2131,7 @@ export default function AIChat() {
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', damping: 30 }}
-              className="fixed bottom-0 left-0 right-0 h-[85vh] flex flex-col bg-gray-50 dark:bg-gray-900 z-50 rounded-t-3xl border-t border-gray-200 dark:border-gray-800 overflow-hidden"
+              className="fixed bottom-0 left-0 right-0 h-[85vh] flex flex-col bg-sidebar z-50 rounded-t-3xl border-t border-gray-200 dark:border-gray-800 overflow-hidden"
             >
               <div className="w-10 h-1 bg-gray-300 dark:bg-gray-700 rounded-full mx-auto mt-3 mb-0 flex-shrink-0" />
               {RightPanelInner}
@@ -2442,30 +2159,6 @@ export default function AIChat() {
                     ))}
                   </div>
                 </div>
-              ))}
-            </div>
-          </Modal>
-        )}
-      </AnimatePresence>
-      <AnimatePresence>
-        {showModal === 'templates' && (
-          <Modal onClose={() => setShowModal(null)} title="Prompt Templates">
-            <div className="grid gap-2">
-              {PROMPT_TEMPLATES.map(({ label, value }) => (
-                <motion.button
-                  key={label}
-                  whileHover={{ scale: 1.01 }}
-                  whileTap={{ scale: 0.99 }}
-                  onClick={() => {
-                    setInput(value);
-                    setShowModal(null);
-                    inputRef.current?.focus();
-                  }}
-                  className="w-full text-left p-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl hover:border-gray-400 dark:hover:border-gray-500 transition-all"
-                >
-                  <div className="font-semibold text-sm text-gray-900 dark:text-white">{label}</div>
-                  <div className="text-xs text-gray-500 mt-0.5 line-clamp-1">{value}</div>
-                </motion.button>
               ))}
             </div>
           </Modal>

@@ -735,15 +735,6 @@ export function detectCustomProvider(url: string): { name: string; domain: strin
   }
 }
 
-export const PROMPT_TEMPLATES = [
-  { label: 'Explain like I\'m 5', value: 'Explain this to me like I\'m 5 years old: ' },
-  { label: 'Write code', value: 'Write clean, production-ready code for: ' },
-  { label: 'Debug this', value: 'Find and fix the bug in this code:\n\n' },
-  { label: 'Summarize', value: 'Summarize the following in 3 bullet points:\n\n' },
-  { label: 'Translate to Spanish', value: 'Translate the following to Spanish:\n\n' },
-  { label: 'Write an email', value: 'Write a professional email about: ' },
-];
-
 export const KEYBOARD_SHORTCUTS = [
   { keys: ['⌘', 'Enter'], description: 'Send message' },
   { keys: ['⌘', 'K'], description: 'New conversation' },

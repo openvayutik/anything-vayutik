@@ -51,6 +51,7 @@ interface AppState {
   selectedProvider: string;
   settings: AppSettings;
   customProviders: CustomProvider[];
+  rememberedModels: string[];
 
   // Conversation actions
   createConversation: (provider?: string) => string;
@@ -75,6 +76,7 @@ interface AppState {
   // Provider & settings actions
   setSelectedProvider: (provider: string) => void;
   updateSettings: (settings: Partial<AppSettings>) => void;
+  toggleRememberedModel: (modelKey: string) => void;
 
   // Custom provider actions
   addCustomProvider: (cp: Omit<CustomProvider, 'id'>) => string;
@@ -97,13 +99,14 @@ export const useStore = create<AppState>()(
       conversations: [],
       activeConversationId: null,
       apiKeys: {},
-      selectedProvider: 'google-gemini',
+      selectedProvider: 'google-ai-studio',
       customProviders: [],
+      rememberedModels: [],
       settings: {
         temperature: 0.7,
         maxTokens: 2048,
         systemPrompt: 'You are a helpful, accurate, and concise AI assistant.',
-        theme: 'light',
+        theme: 'dark',
         fontSize: 'md',
         showTimestamps: true,
         streamMode: false,
@@ -268,6 +271,14 @@ export const useStore = create<AppState>()(
 
       updateSettings: (newSettings) => {
         set((state) => ({ settings: { ...state.settings, ...newSettings } }));
+      },
+
+      toggleRememberedModel: (modelKey) => {
+        set((state) => ({
+          rememberedModels: state.rememberedModels.includes(modelKey)
+            ? state.rememberedModels.filter((key) => key !== modelKey)
+            : [...state.rememberedModels, modelKey],
+        }));
       },
 
       addCustomProvider: (cp) => {

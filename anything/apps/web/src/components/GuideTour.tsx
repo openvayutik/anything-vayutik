@@ -15,44 +15,30 @@ const TOUR_STEPS: TourStep[] = [
   {
     title: 'Welcome to Vayu Nexus',
     description:
-      'Your all-in-one AI platform with 10+ providers — Groq, Google, NVIDIA, OpenRouter and more. All your conversations, images and audio in one place.',
-    icon: '🔥',
-    highlight: 'Free to start — no credit card required',
+      'Chat with models from providers like Groq, Google, NVIDIA, and OpenRouter. Your conversations stay organized in one place.',
+    icon: 'N',
+    highlight: 'Choose a provider to get started',
   },
   {
-    title: 'Pick a Provider & Model',
+    title: 'Choose a Provider & Model',
     description:
-      'Click the right panel to open Providers. Add your free API key (Groq is free, Google AI Studio is free, NVIDIA gives 1000 credits). Then select the model you want.',
-    icon: '🔑',
-    highlight: 'Most providers offer generous free tiers',
+      'Open the Models panel, add your provider API key, then select the model you want to use.',
+    icon: 'M',
+    highlight: 'Search models by name or description',
   },
   {
-    title: 'Generate Images for Free',
+    title: 'Remember Your Models',
     description:
-      'Type /image followed by your prompt. Vayu Nexus uses Pollinations.AI (completely free, no key needed) as the default — or use your NVIDIA / Novita / Replicate key for premium quality.',
-    icon: '🖼️',
-    highlight: 'Try: /image a futuristic city at sunset',
-  },
-  {
-    title: 'Text-to-Speech Audio',
-    description:
-      'Type /audio followed by any topic. Choose Google TTS (free, no key) or add your ElevenLabs key for 60+ voices including Hindi, Tamil, Telugu and more Indian languages.',
-    icon: '🎙️',
-    highlight: 'Try: /audio explain black holes in simple terms',
+      'Use the checkbox beside any model to save it to your remembered list. Your choices stay saved on this device.',
+    icon: '✓',
+    highlight: 'Remember models you use often',
   },
   {
     title: 'Conversations & History',
     description:
-      'All your chats are saved locally. Use the sidebar to switch conversations, rename, pin or star your favourites. On mobile, tap the menu icon to open the sidebar.',
-    icon: '💬',
-    highlight: 'Swipe or tap the hamburger menu on mobile',
-  },
-  {
-    title: 'Slash Commands & Templates',
-    description:
-      'Type / to see all commands. Use /code for code generation, /image for images, /audio for speech. Access prompt templates from the Templates tab in the right panel.',
-    icon: '⚡',
-    highlight: 'Type / in the chat box to get started',
+      'Use the sidebar to switch conversations, rename, pin, or star them. On mobile, tap the menu icon to open the sidebar.',
+    icon: 'C',
+    highlight: 'Your conversations remain easy to find',
   },
 ];
 

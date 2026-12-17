@@ -6,7 +6,7 @@ import Script from 'next/script';
 
 export const metadata: Metadata = {
   title: 'Nexus Vayu',
-  description: 'Nexus Vayu — the open source AI platform. Chat, image generation, audio, code, and more with any AI provider.',
+  description: 'Nexus Vayu — chat across AI providers, search models, and save the models you use most.',
   icons: {
     icon: '/favicon.png',
     apple: '/logo.png',
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className="bg-background">
       <head>
         <link
           rel="stylesheet"
