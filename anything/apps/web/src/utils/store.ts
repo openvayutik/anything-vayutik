@@ -5,13 +5,14 @@ export interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  type?: 'text' | 'image' | 'video';
+  type?: 'text' | 'image' | 'audio' | 'code';
   url?: string;
   timestamp: number;
   bookmarked?: boolean;
   reaction?: 'like' | 'dislike' | null;
   model?: string;
   tokens?: number;
+  images?: string[]; // base64 data URLs for vision attachments
 }
 
 export interface Conversation {
@@ -35,12 +36,22 @@ export interface AppSettings {
   streamMode: boolean;
 }
 
+export interface CustomProvider {
+  id: string;         // unique slug e.g. "custom-1"
+  name: string;       // display name e.g. "MuleRouter"
+  icon?: string;      // optional emoji or single character icon
+  endpoint: string;   // "https://api.example.com|sk-key"
+  model: string;      // default model ID e.g. "google/nano-banana-2"
+}
+
 interface AppState {
   conversations: Conversation[];
   activeConversationId: string | null;
   apiKeys: Record<string, string>;
   selectedProvider: string;
   settings: AppSettings;
+  customProviders: CustomProvider[];
+  rememberedModels: string[];
 
   // Conversation actions
   createConversation: (provider?: string) => string;
@@ -65,6 +76,12 @@ interface AppState {
   // Provider & settings actions
   setSelectedProvider: (provider: string) => void;
   updateSettings: (settings: Partial<AppSettings>) => void;
+  toggleRememberedModel: (modelKey: string) => void;
+
+  // Custom provider actions
+  addCustomProvider: (cp: Omit<CustomProvider, 'id'>) => string;
+  updateCustomProvider: (id: string, updates: Partial<Omit<CustomProvider, 'id'>>) => void;
+  deleteCustomProvider: (id: string) => void;
 }
 
 function generateId(): string {
@@ -82,12 +99,14 @@ export const useStore = create<AppState>()(
       conversations: [],
       activeConversationId: null,
       apiKeys: {},
-      selectedProvider: 'google-gemini',
+      selectedProvider: 'google-ai-studio',
+      customProviders: [],
+      rememberedModels: [],
       settings: {
         temperature: 0.7,
         maxTokens: 2048,
         systemPrompt: 'You are a helpful, accurate, and concise AI assistant.',
-        theme: 'light',
+        theme: 'dark',
         fontSize: 'md',
         showTimestamps: true,
         streamMode: false,
@@ -252,6 +271,35 @@ export const useStore = create<AppState>()(
 
       updateSettings: (newSettings) => {
         set((state) => ({ settings: { ...state.settings, ...newSettings } }));
+      },
+
+      toggleRememberedModel: (modelKey) => {
+        set((state) => ({
+          rememberedModels: state.rememberedModels.includes(modelKey)
+            ? state.rememberedModels.filter((key) => key !== modelKey)
+            : [...state.rememberedModels, modelKey],
+        }));
+      },
+
+      addCustomProvider: (cp) => {
+        const id = `custom-${Date.now().toString(36)}`;
+        const newCp: CustomProvider = { ...cp, id };
+        set((state) => ({ customProviders: [...state.customProviders, newCp] }));
+        return id;
+      },
+
+      updateCustomProvider: (id, updates) => {
+        set((state) => ({
+          customProviders: state.customProviders.map((cp) =>
+            cp.id === id ? { ...cp, ...updates } : cp
+          ),
+        }));
+      },
+
+      deleteCustomProvider: (id) => {
+        set((state) => ({
+          customProviders: state.customProviders.filter((cp) => cp.id !== id),
+        }));
       },
     }),
     {
