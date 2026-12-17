@@ -43,7 +43,7 @@ const CONFIGS: Record<string, ProviderConfig> = {
     chatPath: '/chat/completions',
   },
   'novita-ai': {
-    baseUrl: 'https://api.novita.ai/v3/openai',
+    baseUrl: 'https://api.novita.ai/openai',
     authHeader: 'bearer',
   },
   litellm: {
@@ -93,6 +93,13 @@ function parseError(raw: string, status: number, provider: string): string {
   }
 }
 
+function providerRequestError(raw: string, status: number, provider: string, model: string): string {
+  if (status === 404 && /model.{0,100}(not found|does not exist|not available|invalid|unknown)|no endpoints found|no provider found/i.test(raw)) {
+    return `${provider} does not offer model "${model}" for this API key. In Providers → Keys, use Sync live when available and select a listed model; otherwise verify the exact model ID and account access in the provider dashboard.`;
+  }
+  return parseError(raw, status, provider);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Bytez — non-standard path and body format
 // ─────────────────────────────────────────────────────────────────────────────
@@ -122,7 +129,7 @@ async function callBytez(
   });
 
   const raw = await res.text();
-  if (!res.ok) throw new Error(parseError(raw, res.status, 'Bytez'));
+  if (!res.ok) throw new Error(providerRequestError(raw, res.status, 'Bytez', model));
 
   const json = JSON.parse(raw);
   // Bytez may return OpenAI format or { output: string }
@@ -274,7 +281,7 @@ async function callLiteLLM(
   });
 
   const raw = await res.text();
-  if (!res.ok) throw new Error(parseError(raw, res.status, 'LiteLLM'));
+  if (!res.ok) throw new Error(providerRequestError(raw, res.status, 'LiteLLM', model));
 
   const json = JSON.parse(raw);
   const content = json?.choices?.[0]?.message?.content;
@@ -339,7 +346,7 @@ async function callOpenAICompat(
     if (providerId === 'nvidia-nim' && (res.status === 410 || res.status === 404)) {
       throw new Error(`NVIDIA NIM model "${model}" is unavailable (HTTP ${res.status}). Use Keys → Models → Sync live to load models currently enabled for your NVIDIA key.`);
     }
-    throw new Error(parseError(raw, res.status, providerId));
+    throw new Error(providerRequestError(raw, res.status, providerId, model));
   }
 
   // Guard against HTML error pages (wrong endpoint, reverse proxy, etc.)

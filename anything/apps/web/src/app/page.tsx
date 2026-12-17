@@ -753,30 +753,31 @@ export default function AIChat() {
   const [selectedModel, setSelectedModel] = useState<Record<string, string>>(
     () => Object.fromEntries(PROVIDERS.map((p) => [p.id, p.models[0]]))
   );
-  const [nvidiaModels, setNvidiaModels] = useState<{
+  const [liveModels, setLiveModels] = useState<Record<string, {
     id: string;
     name: string;
     capabilities: ModelCapability[];
     description?: string;
     contextWindow?: string;
     free?: boolean;
-  }[]>([]);
-  const [isRefreshingNvidiaModels, setIsRefreshingNvidiaModels] = useState(false);
-  const refreshNvidiaModels = useCallback(async () => {
-    const apiKey = apiKeys['nvidia-nim']?.trim();
-    if (!apiKey) {
-      toast.error('Add your NVIDIA API key before syncing the live model list.');
+  }[]>>({});
+  const [refreshingProvider, setRefreshingProvider] = useState<string | null>(null);
+  const refreshProviderModels = useCallback(async (providerId: string) => {
+    const provider = PROVIDERS.find((entry) => entry.id === providerId);
+    const apiKey = apiKeys[providerId]?.trim();
+    if (!provider || !apiKey) {
+      toast.error(`Add your ${provider?.name ?? 'provider'} API key before syncing models.`);
       return;
     }
-    setIsRefreshingNvidiaModels(true);
+    setRefreshingProvider(providerId);
     try {
       const response = await fetch('/api/provider-models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: 'nvidia-nim', apiKey }),
+        body: JSON.stringify({ provider: providerId, apiKey }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not sync NVIDIA models.');
+      if (!response.ok) throw new Error(result.error || `Could not sync ${provider.name} models.`);
       const models = result.models as {
         id: string;
         name: string;
@@ -785,18 +786,18 @@ export default function AIChat() {
         contextWindow?: string;
         free?: boolean;
       }[];
-      setNvidiaModels(models);
+      setLiveModels((current) => ({ ...current, [providerId]: models }));
       setSelectedModel((current) => ({
         ...current,
-        'nvidia-nim': models.some((model) => model.id === current['nvidia-nim'])
-          ? current['nvidia-nim']
+        [providerId]: models.some((model) => model.id === current[providerId])
+          ? current[providerId]
           : models[0].id,
       }));
-      toast.success(`Synced ${models.length} available NVIDIA models.`);
+      toast.success(`Synced ${models.length} available ${provider.name} models.`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not sync NVIDIA models.');
+      toast.error(error instanceof Error ? error.message : 'Could not sync provider models.');
     } finally {
-      setIsRefreshingNvidiaModels(false);
+      setRefreshingProvider((current) => current === providerId ? null : current);
     }
   }, [apiKeys]);
   const [showAddCustom, setShowAddCustom] = useState(false);
@@ -1159,9 +1160,9 @@ export default function AIChat() {
     description?: string;
     contextWindow?: string;
     free?: boolean;
-  }[] | undefined = currentProvider?.id === 'nvidia-nim' && nvidiaModels.length > 0
-    ? nvidiaModels
-    : currentProvider?.modelList;
+  }[] | undefined = currentProvider
+    ? (liveModels[currentProvider.id] ?? currentProvider.modelList)
+    : undefined;
   const configuredCount = Object.values(apiKeys).filter(Boolean).length;
   const fontSizeClass =
     ({ sm: 'text-xs', md: 'text-sm', lg: 'text-base' } as Record<string, string>)[
@@ -1375,7 +1376,9 @@ export default function AIChat() {
                   onClick={() => {
                     setSelectedProvider(provider.id);
                     setRightTab('keys');
-                    if (provider.id === 'nvidia-nim') void refreshNvidiaModels();
+                    if (apiKeys[provider.id] && ['openrouter', 'groq', 'google-ai-studio', 'nvidia-nim', 'novita-ai'].includes(provider.id)) {
+                      void refreshProviderModels(provider.id);
+                    }
                   }}
                   whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.99 }}
@@ -1499,16 +1502,16 @@ export default function AIChat() {
                     Models ({displayedModelEntries?.length ?? currentProvider.models.length})
                   </label>
                   <div className="flex items-center gap-2">
-                    {currentProvider.id === 'nvidia-nim' && (
+                    {['openrouter', 'groq', 'google-ai-studio', 'nvidia-nim', 'novita-ai'].includes(currentProvider.id) && (
                       <button
                         type="button"
-                        onClick={() => void refreshNvidiaModels()}
-                        disabled={isRefreshingNvidiaModels}
+                        onClick={() => void refreshProviderModels(currentProvider.id)}
+                        disabled={refreshingProvider === currentProvider.id}
                         className="flex items-center gap-1 text-[10px] text-blue-600 dark:text-blue-400 disabled:opacity-50"
-                        title="Load models currently available to your NVIDIA key"
+                        title={`Load models currently available to your ${currentProvider.name} API key`}
                       >
-                        <RefreshCw size={11} className={isRefreshingNvidiaModels ? 'animate-spin' : ''} />
-                        {isRefreshingNvidiaModels ? 'Syncing…' : 'Sync live'}
+                        <RefreshCw size={11} className={refreshingProvider === currentProvider.id ? 'animate-spin' : ''} />
+                        {refreshingProvider === currentProvider.id ? 'Syncing…' : 'Sync live'}
                       </button>
                     )}
                     <span className="text-[10px] text-gray-400">
