@@ -152,7 +152,7 @@ async function generateViaElevenLabs(
 const PROVIDER_BASE: Record<string, string> = {
   openrouter:         'https://openrouter.ai/api/v1',
   groq:               'https://api.groq.com/openai/v1',
-  'google-ai-studio': 'https://generativelanguage.googleapis.com/v1beta/openai/v1',
+  'google-ai-studio': 'https://generativelanguage.googleapis.com/v1beta/openai',
   'nvidia-nim':       'https://integrate.api.nvidia.com/v1',
   'novita-ai':        'https://api.novita.ai/v3/openai/v1',
 };
@@ -160,7 +160,7 @@ const PROVIDER_DEFAULT_MODEL: Record<string, string> = {
   openrouter:         'meta-llama/llama-3.3-70b-instruct',
   groq:               'llama-3.3-70b-versatile',
   'google-ai-studio': 'gemini-2.5-flash',
-  'nvidia-nim':       'meta/llama-3.1-8b-instruct',
+  'nvidia-nim':       'nvidia/llama-3.1-nemotron-nano-8b-v1',
   'novita-ai':        'meta-llama/llama-3.3-70b-instruct',
 };
 

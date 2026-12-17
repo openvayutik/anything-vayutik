@@ -69,7 +69,7 @@ const DEFAULT_MODELS: Record<string, string> = {
   openrouter:         'meta-llama/llama-3.3-70b-instruct',
   groq:               'llama-3.3-70b-versatile',
   'google-ai-studio': 'gemini-2.5-flash',
-  'nvidia-nim':       'meta/llama-3.1-8b-instruct',
+  'nvidia-nim':       'nvidia/llama-3.1-nemotron-nano-8b-v1',
   'novita-ai':        'meta-llama/llama-3.3-70b-instruct',
   litellm:            'gpt-4o',
   bytez:              'meta-llama/Llama-3.2-3B-Instruct',
@@ -99,7 +99,7 @@ function parseError(raw: string, status: number, provider: string): string {
 async function callBytez(
   apiKey: string,
   model: string,
-  messages: { role: string; content: string }[],
+  messages: { role: string; content: unknown }[],
   temperature: number,
   maxTokens: number,
 ): Promise<string> {
@@ -141,7 +141,7 @@ async function callBytez(
 async function callCustom(
   rawKey: string,
   model: string,
-  messages: { role: string; content: string }[],
+  messages: { role: string; content: unknown }[],
   temperature: number,
   maxTokens: number,
 ): Promise<string> {
@@ -200,41 +200,50 @@ async function callCustom(
     ];
   }
 
-  const body = JSON.stringify({
-    model: resolvedModel,
-    messages,
-    temperature,
-    max_tokens: maxTokens,
-    stream: false,
-  });
-
   let lastErr = '';
   for (const url of candidateUrls) {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders },
-      body,
-    });
-    const raw = await res.text();
-    // If server returns HTML (wrong path, reverse-proxy error page) treat as 404
-    const isHtml = raw.trimStart().startsWith('<');
-    if (!res.ok || isHtml) {
-      lastErr = isHtml
-        ? `Custom provider returned an HTML page at ${url} — wrong path? Try another endpoint format.`
-        : parseError(raw, res.status, 'Custom Provider');
-      // On 404 or HTML, try the next candidate URL
-      if (res.status === 404 || isHtml) continue;
-      // Any other error (401, 400, 500) — throw immediately
-      throw new Error(lastErr);
+    let tokenBudget = maxTokens;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({
+          model: resolvedModel,
+          messages,
+          temperature,
+          max_tokens: tokenBudget,
+          stream: false,
+        }),
+      });
+      const raw = await res.text();
+      // If server returns HTML (wrong path, reverse-proxy error page) treat as 404
+      const isHtml = raw.trimStart().startsWith('<');
+      if (!res.ok || isHtml) {
+        lastErr = isHtml
+          ? `Custom provider returned an HTML page at ${url} — wrong path? Try another endpoint format.`
+          : parseError(raw, res.status, 'Custom Provider');
+        if (res.status === 404 && /model.{0,60}(not found|does not exist|not available|invalid)|no endpoints found|no provider found/i.test(raw)) {
+          throw new Error(`Model ID "${resolvedModel}" is not available on this endpoint. Check the provider's exact model ID and availability.`);
+        }
+        if (res.status === 402 && /more credits|can only afford|insufficient credits|credit balance|not enough credits/i.test(raw)) {
+          if (attempt < 4 && tokenBudget > 128) {
+            tokenBudget = Math.max(128, Math.floor(tokenBudget / 2));
+            continue;
+          }
+        }
+        // On 404 or HTML, try the next candidate URL
+        if (res.status === 404 || isHtml) break;
+        throw new Error(lastErr);
+      }
+      const json = JSON.parse(raw);
+      const content =
+        json?.choices?.[0]?.message?.content ??
+        json?.choices?.[0]?.text ??
+        json?.response ??
+        json?.content;
+      if (content !== undefined) return String(content);
+      throw new Error(`Custom provider returned an unexpected format: ${raw.slice(0, 200)}`);
     }
-    const json = JSON.parse(raw);
-    const content =
-      json?.choices?.[0]?.message?.content ??
-      json?.choices?.[0]?.text ??
-      json?.response ??
-      json?.content;
-    if (content !== undefined) return String(content);
-    throw new Error(`Custom provider returned an unexpected format: ${raw.slice(0, 200)}`);
   }
 
   throw new Error(lastErr || 'Custom provider: all endpoint paths returned 404. Check your base URL.');
@@ -246,7 +255,7 @@ async function callCustom(
 async function callLiteLLM(
   rawKey: string,
   model: string,
-  messages: { role: string; content: string }[],
+  messages: { role: string; content: unknown }[],
   temperature: number,
   maxTokens: number,
 ): Promise<string> {
@@ -280,7 +289,7 @@ async function callOpenAICompat(
   cfg: ProviderConfig,
   apiKey: string,
   model: string,
-  messages: { role: string; content: string }[],
+  messages: { role: string; content: unknown }[],
   temperature: number,
   maxTokens: number,
   providerId: string,
@@ -300,24 +309,38 @@ async function callOpenAICompat(
     authHeaders = { Authorization: `Bearer ${apiKey}` };
   }
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...authHeaders,
-      ...(cfg.extraHeaders ?? {}),
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      temperature,
-      max_tokens: maxTokens,
-      stream: false,
-    }),
-  });
+  let tokenBudget = maxTokens;
+  let raw = '';
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+        ...(cfg.extraHeaders ?? {}),
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature,
+        max_tokens: tokenBudget,
+        stream: false,
+      }),
+    });
 
-  const raw = await res.text();
-  if (!res.ok) throw new Error(parseError(raw, res.status, providerId));
+    raw = await res.text();
+    if (res.ok) break;
+    if (res.status === 402 && /more credits|can only afford|insufficient credits|credit balance|not enough credits/i.test(raw)) {
+      if (attempt < 4 && tokenBudget > 128) {
+        tokenBudget = Math.max(128, Math.floor(tokenBudget / 2));
+        continue;
+      }
+    }
+    if (providerId === 'nvidia-nim' && (res.status === 410 || res.status === 404)) {
+      throw new Error(`NVIDIA NIM model "${model}" is unavailable (HTTP ${res.status}). Use Keys → Models → Sync live to load models currently enabled for your NVIDIA key.`);
+    }
+    throw new Error(parseError(raw, res.status, providerId));
+  }
 
   // Guard against HTML error pages (wrong endpoint, reverse proxy, etc.)
   if (raw.trimStart().startsWith('<')) {
@@ -366,6 +389,9 @@ export async function POST(req: Request) {
     const provider = rawProvider.trim();
     const apiKey   = rawApiKey.trim();
     const model    = (rawModel ?? '').trim() || DEFAULT_MODELS[provider] || 'gpt-4o-mini';
+    const safeMaxTokens = Number.isFinite(maxTokens)
+      ? Math.min(8192, Math.max(128, Math.floor(maxTokens)))
+      : 1024;
 
     // ── Guard: no API key ──────────────────────────────────────────────────
     if (!apiKey) {
@@ -428,13 +454,13 @@ export async function POST(req: Request) {
     let content: string;
 
     if (provider === 'bytez') {
-      content = await callBytez(apiKey, model, messages, temperature, maxTokens);
+      content = await callBytez(apiKey, model, messages, temperature, safeMaxTokens);
     } else if (provider === 'litellm') {
-      content = await callLiteLLM(apiKey, model, messages, temperature, maxTokens);
+      content = await callLiteLLM(apiKey, model, messages, temperature, safeMaxTokens);
     } else if (isCustom) {
-      content = await callCustom(apiKey, model, messages, temperature, maxTokens);
+      content = await callCustom(apiKey, model, messages, temperature, safeMaxTokens);
     } else {
-      content = await callOpenAICompat(cfg, apiKey, model, messages, temperature, maxTokens, provider);
+      content = await callOpenAICompat(cfg, apiKey, model, messages, temperature, safeMaxTokens, provider);
     }
 
     // Detect code in response for correct rendering type

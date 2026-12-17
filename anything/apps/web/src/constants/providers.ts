@@ -354,11 +354,11 @@ export const PROVIDERS: Provider[] = [
     tags: ['GPU Accelerated', 'Free Credits', 'Open Models'],
     modelList: [
       {
-        id: 'meta/llama-3.3-70b-instruct',
-        name: 'Llama 3.3 70B Instruct',
-        capabilities: ['text', 'code'],
+        id: 'nvidia/llama-3.1-nemotron-nano-8b-v1',
+        name: 'Nemotron Nano 8B',
+        capabilities: ['text', 'code', 'reasoning'],
         contextWindow: '128K',
-        description: "Meta's latest 70B on NVIDIA hardware",
+        description: 'NVIDIA Nemotron Nano 8B — a compact NIM model for fast inference',
         free: true,
       },
       {
@@ -367,14 +367,6 @@ export const PROVIDERS: Provider[] = [
         capabilities: ['text', 'code'],
         contextWindow: '128K',
         description: 'Largest open-source model on NIM',
-      },
-      {
-        id: 'meta/llama-3.1-8b-instruct',
-        name: 'Llama 3.1 8B Instruct',
-        capabilities: ['text', 'code'],
-        contextWindow: '128K',
-        description: 'Fastest Llama on NIM',
-        free: true,
       },
       {
         id: 'deepseek-ai/deepseek-r1',
@@ -407,27 +399,11 @@ export const PROVIDERS: Provider[] = [
         description: 'Large MoE model optimized by NVIDIA',
       },
       {
-        id: 'google/gemma-3-27b-it',
-        name: 'Gemma 3 27B',
-        capabilities: ['text', 'code', 'vision'],
-        contextWindow: '128K',
-        description: "Google's open Gemma 3 model",
-        free: true,
-      },
-      {
         id: 'qwen/qwen2.5-72b-instruct',
         name: 'Qwen 2.5 72B',
         capabilities: ['text', 'code'],
         contextWindow: '128K',
         description: "Alibaba's multilingual model on NIM",
-        free: true,
-      },
-      {
-        id: 'nvidia/llama-3.1-nemotron-70b-instruct',
-        name: 'Nemotron 70B',
-        capabilities: ['text', 'code', 'reasoning'],
-        contextWindow: '128K',
-        description: "NVIDIA's fine-tuned reasoning model",
         free: true,
       },
       {

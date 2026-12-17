@@ -85,7 +85,7 @@ const DEFAULT_MODELS: Record<string, string> = {
   openrouter: 'openai/gpt-4o-mini',
   groq: 'llama-3.3-70b-versatile',
   'google-ai-studio': 'gemini-2.5-flash',
-  'nvidia-nim': 'meta/llama-3.1-70b-instruct',
+  'nvidia-nim': 'nvidia/llama-3.1-nemotron-nano-8b-v1',
   'novita-ai': 'meta-llama/llama-3.3-70b-instruct',
   anthropic: 'claude-3-5-haiku-20241022',
 };

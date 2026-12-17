@@ -753,6 +753,52 @@ export default function AIChat() {
   const [selectedModel, setSelectedModel] = useState<Record<string, string>>(
     () => Object.fromEntries(PROVIDERS.map((p) => [p.id, p.models[0]]))
   );
+  const [nvidiaModels, setNvidiaModels] = useState<{
+    id: string;
+    name: string;
+    capabilities: ModelCapability[];
+    description?: string;
+    contextWindow?: string;
+    free?: boolean;
+  }[]>([]);
+  const [isRefreshingNvidiaModels, setIsRefreshingNvidiaModels] = useState(false);
+  const refreshNvidiaModels = useCallback(async () => {
+    const apiKey = apiKeys['nvidia-nim']?.trim();
+    if (!apiKey) {
+      toast.error('Add your NVIDIA API key before syncing the live model list.');
+      return;
+    }
+    setIsRefreshingNvidiaModels(true);
+    try {
+      const response = await fetch('/api/provider-models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'nvidia-nim', apiKey }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not sync NVIDIA models.');
+      const models = result.models as {
+        id: string;
+        name: string;
+        capabilities: ModelCapability[];
+        description?: string;
+        contextWindow?: string;
+        free?: boolean;
+      }[];
+      setNvidiaModels(models);
+      setSelectedModel((current) => ({
+        ...current,
+        'nvidia-nim': models.some((model) => model.id === current['nvidia-nim'])
+          ? current['nvidia-nim']
+          : models[0].id,
+      }));
+      toast.success(`Synced ${models.length} available NVIDIA models.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not sync NVIDIA models.');
+    } finally {
+      setIsRefreshingNvidiaModels(false);
+    }
+  }, [apiKeys]);
   const [showAddCustom, setShowAddCustom] = useState(false);
   const [editingCustomId, setEditingCustomId] = useState<string | null>(null);
   const [cpForm, setCpForm] = useState({ name: '', icon: '', endpoint: '', model: '' });
@@ -1106,6 +1152,16 @@ export default function AIChat() {
         models: [customProviderSelected.model],
       }
     : PROVIDERS.find((p) => p.id === selectedProvider);
+  const displayedModelEntries: {
+    id: string;
+    name: string;
+    capabilities: ModelCapability[];
+    description?: string;
+    contextWindow?: string;
+    free?: boolean;
+  }[] | undefined = currentProvider?.id === 'nvidia-nim' && nvidiaModels.length > 0
+    ? nvidiaModels
+    : currentProvider?.modelList;
   const configuredCount = Object.values(apiKeys).filter(Boolean).length;
   const fontSizeClass =
     ({ sm: 'text-xs', md: 'text-sm', lg: 'text-base' } as Record<string, string>)[
@@ -1319,6 +1375,7 @@ export default function AIChat() {
                   onClick={() => {
                     setSelectedProvider(provider.id);
                     setRightTab('keys');
+                    if (provider.id === 'nvidia-nim') void refreshNvidiaModels();
                   }}
                   whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.99 }}
@@ -1439,16 +1496,30 @@ export default function AIChat() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
-                    Models ({currentProvider.modelList?.length ?? currentProvider.models.length})
+                    Models ({displayedModelEntries?.length ?? currentProvider.models.length})
                   </label>
-                  <span className="text-[10px] text-gray-400">
-                    {selectedModel[currentProvider.id]
-                      ? `Active: ${(selectedModel[currentProvider.id] ?? '').split('/').pop()}`
-                      : 'Select a model'}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {currentProvider.id === 'nvidia-nim' && (
+                      <button
+                        type="button"
+                        onClick={() => void refreshNvidiaModels()}
+                        disabled={isRefreshingNvidiaModels}
+                        className="flex items-center gap-1 text-[10px] text-blue-600 dark:text-blue-400 disabled:opacity-50"
+                        title="Load models currently available to your NVIDIA key"
+                      >
+                        <RefreshCw size={11} className={isRefreshingNvidiaModels ? 'animate-spin' : ''} />
+                        {isRefreshingNvidiaModels ? 'Syncing…' : 'Sync live'}
+                      </button>
+                    )}
+                    <span className="text-[10px] text-gray-400">
+                      {selectedModel[currentProvider.id]
+                        ? `Active: ${(selectedModel[currentProvider.id] ?? '').split('/').pop()}`
+                        : 'Select a model'}
+                    </span>
+                  </div>
                 </div>
                 <div className="space-y-1.5 max-h-64 overflow-y-auto scrollbar-thin pr-0.5">
-                  {(currentProvider.modelList ?? currentProvider.models.map((m) => ({ id: m, name: m, capabilities: ['text' as ModelCapability] }))).map((entry) => {
+                  {(displayedModelEntries ?? currentProvider.models.map<{ id: string; name: string; capabilities: ModelCapability[]; description?: string; contextWindow?: string; free?: boolean }>((m) => ({ id: m, name: m, capabilities: ['text'] }))).map((entry) => {
                     const isActive = (selectedModel[currentProvider.id] ?? currentProvider.models[0]) === entry.id;
                     return (
                       <button
@@ -1651,10 +1722,11 @@ export default function AIChat() {
                   </div>
                 </div>
                 <div>
-                  <label className="text-[10px] font-semibold text-gray-600 dark:text-gray-400 block mb-1">Endpoint + API Key *</label>
+                  <label className="text-[10px] font-semibold text-gray-600 dark:text-gray-400 block mb-1">Endpoint + API Key (stored in browser) *</label>
                   <input
-                    type="text"
-                    placeholder="https://api.example.com|sk-your-key"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="https://api.example.com|your-api-key"
                     value={cpForm.endpoint}
                     onChange={(e) => setCpForm((f) => ({ ...f, endpoint: e.target.value }))}
                     className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2.5 py-2 text-xs outline-none focus:border-gray-400 font-mono text-gray-900 dark:text-white"
